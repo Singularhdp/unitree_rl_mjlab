@@ -9,7 +9,17 @@ else()
   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++17 -O3 -DNDEBUG -fPIC")
 endif()
 
-list(APPEND CMAKE_PREFIX_PATH "/opt/unitree_robotics/lib/cmake")
+set(_unitree_sdk2_prefixes
+  "/usr/local"
+  "/opt/unitree_robotics"
+)
+
+foreach(_prefix IN LISTS _unitree_sdk2_prefixes)
+  if(EXISTS "${_prefix}/lib/cmake/unitree_sdk2/unitree_sdk2Config.cmake")
+    list(APPEND CMAKE_PREFIX_PATH "${_prefix}/lib/cmake")
+  endif()
+endforeach()
+
 find_package(unitree_sdk2 REQUIRED)
 find_package(Boost REQUIRED COMPONENTS program_options)
 

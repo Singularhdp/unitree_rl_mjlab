@@ -85,6 +85,72 @@ public:
 };
 inline ElasticBand elastic_band;
 
+void ApplyNamedInitPose(mjModel *model, mjData *data)
+{
+  if (!model || !data)
+  {
+    return;
+  }
+
+  if (param::config.init_pose != "knees_bent")
+  {
+    return;
+  }
+
+  if (param::config.robot.find("g1") == std::string::npos)
+  {
+    std::cout << "[Sim Init] init_pose=knees_bent is only applied for G1 scenes.\n";
+    return;
+  }
+
+  const struct JointTarget
+  {
+    const char *name;
+    double qpos;
+  } targets[] = {
+      {"left_hip_pitch_joint", -0.312},
+      {"right_hip_pitch_joint", -0.312},
+      {"left_knee_joint", 0.669},
+      {"right_knee_joint", 0.669},
+      {"left_ankle_pitch_joint", -0.363},
+      {"right_ankle_pitch_joint", -0.363},
+      {"left_elbow_joint", 0.6},
+      {"right_elbow_joint", 0.6},
+      {"left_shoulder_roll_joint", 0.2},
+      {"right_shoulder_roll_joint", -0.2},
+      {"left_shoulder_pitch_joint", 0.2},
+      {"right_shoulder_pitch_joint", 0.2},
+  };
+
+  data->qpos[0] = 0.0;
+  data->qpos[1] = 0.0;
+  data->qpos[2] = 0.76;
+  data->qpos[3] = 1.0;
+  data->qpos[4] = 0.0;
+  data->qpos[5] = 0.0;
+  data->qpos[6] = 0.0;
+
+  for (const auto &target : targets)
+  {
+    int joint_id = mj_name2id(model, mjOBJ_JOINT, target.name);
+    if (joint_id < 0)
+    {
+      continue;
+    }
+    int qpos_adr = model->jnt_qposadr[joint_id];
+    data->qpos[qpos_adr] = target.qpos;
+  }
+
+  mju_zero(data->qvel, model->nv);
+  if (data->act && model->na > 0)
+  {
+    mju_zero(data->act, model->na);
+  }
+  mju_zero(data->ctrl, model->nu);
+
+  std::cout << "[Sim Init] Applied G1 init_pose=knees_bent.\n";
+}
+
 
 namespace
 {
@@ -349,6 +415,7 @@ namespace
         if (dnew)
         {
           sim.Load(mnew, dnew, sim.dropfilename);
+          ApplyNamedInitPose(mnew, dnew);
 
           mj_deleteData(d);
           mj_deleteModel(m);
@@ -379,6 +446,7 @@ namespace
         if (dnew)
         {
           sim.Load(mnew, dnew, sim.filename);
+          ApplyNamedInitPose(mnew, dnew);
 
           mj_deleteData(d);
           mj_deleteModel(m);
@@ -548,6 +616,7 @@ void PhysicsThread(mj::Simulate *sim, const char *filename)
     if (d)
     {
       sim->Load(m, d, filename);
+      ApplyNamedInitPose(m, d);
       mj_forward(m, d);
 
       // allocate ctrlnoise
@@ -592,6 +661,14 @@ void *UnitreeSdk2BridgeThread(void *arg)
     body_id = mj_name2id(m, mjOBJ_BODY, "base_link");
   }
   param::config.band_attached_link = 6 * body_id;
+
+  if (param::config.enable_elastic_band == 1) {
+    elastic_band.enable_ = true;
+    elastic_band.length_ = 0.0;
+    std::cout
+      << "[Sim Assist] Elastic band enabled. "
+      << "Use key 9 to toggle, 7/Up to lift more, 8/Down to release.\n";
+  }
   
   std::unique_ptr<UnitreeSDK2BridgeBase> interface = nullptr;
   if (m->nu > NUM_MOTOR_IDL_GO) {
@@ -676,6 +753,24 @@ int main(int argc, char **argv)
   param::helper(argc, argv);
   if(param::config.robot_scene.is_relative()) {
     param::config.robot_scene = proj_dir.parent_path() / param::config.robot_scene;
+  }
+
+  std::cout
+    << "[Sim Config] robot=" << param::config.robot
+    << ", scene=" << param::config.robot_scene.string()
+    << ", init_pose=" << param::config.init_pose << "\n";
+
+  if (param::config.use_joystick == 0) {
+    std::cout
+      << "[Sim Mode] Joystick disabled in config.yaml.\n"
+      << "[Sim Mode] Start with the robot supported by the elastic band, then use the deploy-side keyboard override.\n";
+    if (param::config.enable_elastic_band == 1) {
+      std::cout
+        << "[Sim Mode] Elastic band keys: 9 toggle, 7/Up lift more, 8/Down release, Backspace reset.\n";
+    } else {
+      std::cout
+        << "[Sim Mode] Tip: enable_elastic_band=1 in simulate/config.yaml for easier stand-up testing.\n";
+    }
   }
 
   // simulate object encapsulates the UI
